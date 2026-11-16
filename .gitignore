@@ -55,3 +55,4 @@ package-lock.json
 
 # Internal docs
 ADR-001-iso8583-parser.md
+iso8583_fields_custom.js

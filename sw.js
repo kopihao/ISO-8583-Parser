@@ -6,7 +6,9 @@ self.addEventListener('install', e => {
     caches.open(CACHE).then(c => c.addAll([
       './index.html',
       './iso8583-parser.html',
-      './iso8583-parser.js',
+      './emv_tags.js',
+      './iso8583_fields.js',
+      './iso8583_fields_custom.js',
       './icon.svg',
       './manifest.json',
       './version.js'

@@ -10,14 +10,15 @@
     <script>if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js');</script>
     <style>
         *, *::before, *::after { box-sizing: border-box; border-width: 0; border-style: solid; border-color: #e5e7eb; }
-        body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: #000000; }
+        body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background-color: #000000; }
         @keyframes modalIn {
             from { opacity: 0; transform: scale(0.93) translateY(8px); }
             to   { opacity: 1; transform: scale(1) translateY(0); }
         }
     </style>
-    <script src="./version.js"></script>
-    <script src="./iso8583-parser.js"></script>
+    <script src="./version.js"></script> 
+    <script src="./iso8583_fields.js" onerror="window._modLoadFailed_iso8583=true"></script>
+    <script src="./iso8583_fields_custom.js" onerror="window._modLoadFailed_iso8583_custom=true"></script>
 </head>
 <body>
 <script>
@@ -53,19 +54,26 @@
             close
         };
     }
+    
+    const ISO8583_MODAL_CONFIG = {
+        title: 'ISO 8583 Parser',
+        width: '100vw',
+        bodyHeight: 'calc(100vh - 56px)',
+        borderRadius: '0',
+        closeOnBackdrop: false,
+        closeButton: false,
+    };
+    const ISO8583_HINT = '<div style="text-align:center;padding:2rem;color:#9ca3af;"><div style="font-size:1.5rem;margin-bottom:0.5rem;">🏦</div><div style="font-weight:600;margin-bottom:0.25rem;">Paste an ISO 8583 hex message, select profile</div><div style="font-size:0.75rem;">Press Parse or Ctrl+Enter</div></div>';
 
-    const ISO_HINT = '<div style="text-align:center;padding:2rem;color:#9ca3af;"><div style="font-size:1.5rem;margin-bottom:0.5rem;">🏦</div><div style="font-weight:600;margin-bottom:0.25rem;">Paste an ISO 8583 hex message, select profile</div><div style="font-size:0.75rem;">Press Parse or Ctrl+Enter</div></div>';
-
-    let _isoModal = null;
+    let _iso8583Modal = null;
     function summonISO8583Parser() {
-        if (!_isoModal) {
-            _isoModal = buildModal({
-                title: 'ISO 8583 Parser',
-                width: '100vw',
-                borderRadius: '0',
-                bodyHeight: 'calc(100vh - 56px)',
-                closeOnBackdrop: false,
-                closeButton: false,
+        if (typeof ISO8583_PROFILES === 'undefined' || typeof parseISO8583ByProfile !== 'function' || typeof sanitizeHex !== 'function') {
+            showMessage('ISO 8583 parser unavailable');
+            return;
+        }
+        if (!_iso8583Modal) {
+            _iso8583Modal = buildModal({
+                ...ISO8583_MODAL_CONFIG,
                 onBuild(body) {
                     body.style.gap = '0.75rem';
                     const profiles = (typeof ISO8583_PROFILES !== 'undefined')
@@ -96,7 +104,7 @@
                         </div>
                         <div id="iso-result" style="flex:1;min-height:0;overflow-y:auto;border-radius:0.625rem;
                             border:1.5px solid #d1d5db;background:#fafafa;padding:0.75rem;font-size:0.8rem;
-                            font-family:monospace;color:#374151;">${ISO_HINT}</div>`;
+                            font-family:monospace;color:#374151;">${ISO8583_HINT}</div>`;
 
                     const input     = body.querySelector('#iso-input');
                     const bytecount = body.querySelector('#iso-bytecount');
@@ -135,6 +143,7 @@
                         const raw = input.value.trim();
                         if (!raw) { result.innerHTML = '<div style="color:#ef4444;padding:0.5rem;">⚠️ No input provided.</div>'; return; }
                         const pciDss = document.querySelector('meta[name="pci-dss"]')?.content !== 'false';
+                        if (typeof parseISO8583ByProfile !== 'function') { result.innerHTML = '<div style="color:#ef4444;padding:0.5rem;">⚠️ Parser not available.</div>'; return; }
                         const { profileLabel, mti, mtiLabel, bitmapHex, tpduHex, fields, errors } = parseISO8583ByProfile(raw, getProfileKey(), pciDss);
                         console.log(`[ISO8583] Profile: ${profileLabel}`);
                         let html = '';
@@ -176,7 +185,7 @@
 
                             html += `<div style="margin-bottom:0.75rem;padding:0.5rem 0.75rem;background:#ede9fe;border-radius:0.5rem;border-left:3px solid #6366f1;display:flex;flex-wrap:wrap;gap:0.25rem 1.5rem;font-size:0.78rem;">`;
                             html += `<span style="font-size:0.65rem;font-weight:700;color:#6366f1;letter-spacing:0.08em;text-transform:uppercase;width:100%;margin-bottom:0.1rem;">${profileLabel} Message Header</span>`;
-                            const mtiNames = (typeof CUSTOM_MTI !== 'undefined') ? (CUSTOM_MTI[getProfileKey()]?.[mti] ?? null) : null;
+                            const mtiNames = (typeof CUSTOM_MTI !== 'undefined' && CUSTOM_MTI) ? (CUSTOM_MTI[getProfileKey()]?.[mti] ?? null) : null;
                             if (mtiNames) {
                                 const mtiTreeLines = mtiNames.map((n, i) => {
                                     const prefix = i === mtiNames.length - 1 ? '&nbsp;&nbsp;└&nbsp;' : '&nbsp;&nbsp;├&nbsp;';
@@ -251,14 +260,37 @@
                             html += `<th style="padding:0.35rem 0.5rem;text-align:left;color:#6b7280;font-weight:600;border-bottom:1px solid #e5e7eb;width:40%;"><span style="display:flex;align-items:center;gap:0.8rem;">Representation<button id="iso-reveal-btn" style="background:none;border:none;cursor:pointer;padding:0;color:#9ca3af;display:flex;align-items:center;transform:scale(0.75);transform-origin:left center;" title="Toggle PCI masking">${pciVisible ? SVG_EYE_OPEN : SVG_EYE_CLOSED}</button></span></th>`;
                             html += `</tr></thead><tbody>`;
                             fields.forEach((f, i) => {
+                                console.log(`[ISO8583] DE${f.de} | ${f.name} | ${f.rawData}`);
                                 const bad = !!f.error;
                                 const bg  = bad ? (i % 2 === 0 ? '#fff1f2' : '#ffe4e6') : (i % 2 === 0 ? '#ffffff' : '#f9fafb');
                                 const tip = bad ? ` title="${f.error}"` : '';
                                 html += `<tr style="background:${bg};"${tip}>`;
                                 html += `<td style="padding:0.35rem 0.5rem;color:${bad?'#ef4444':'#6366f1'};font-weight:700;border-bottom:1px solid #f3f4f6;white-space:nowrap;">${bad?'⚠ ':''}DE${f.de}</td>`;
-                                html += `<td style="padding:0.35rem 0.5rem;color:${bad?'#9ca3af':'#374151'};border-bottom:1px solid #f3f4f6;${bad?'text-decoration:line-through;':''}word-break:break-word;">${f.name}</td>`;
+                                const [fLabel, fHint] = f.name.split(':'); html += `<td style="padding:0.35rem 0.5rem;color:${bad?'#9ca3af':'#374151'};border-bottom:1px solid #f3f4f6;${bad?'text-decoration:line-through;':''}word-break:break-word;"${fHint?' title="'+fHint.trim()+'"':''} >${fLabel.trim()}</td>`;
                                 html += `<td style="padding:0.35rem 0.5rem;color:${bad?'#ef4444':'#1f2937'};word-break:break-all;border-bottom:1px solid #f3f4f6;">${f.rawData}</td>`;
-                                html += `<td style="padding:0.35rem 0.5rem;color:${bad?'#fca5a5':'#059669'};word-break:break-all;border-bottom:1px solid #f3f4f6;">${f.repData}</td></tr>`;
+                                let repHtml = f.error ? '' : f.rawData;
+                                try {
+                                    if (f.de === 56 || f.de === 59) {
+                                        // DE56/DE59: structVal → displayVal → rawData
+                                        if (f.repObj?.structVal?.length) {
+                                            const tables = f.repObj.structVal;
+                                            repHtml = tables.map(t => {
+                                                const tooltip = t?.label ?? 'Unknown';
+                                                const pill = `<span title="${tooltip}" style="font-weight:700;color:#4f46e5;font-size:0.75rem;cursor:default;flex-shrink:0;">[${t?.tableId ?? '??'}]</span>`;
+                                                if (!Array.isArray(t?.fields) || !t.fields.length) return `<div style="display:flex;align-items:baseline;gap:0.4rem;padding:0.15rem 0;">${pill}<span style="color:#1f2937;font-family:monospace;letter-spacing:0.05em;font-size:0.75rem;">${t?.data ?? ''}</span></div>`;
+                                                return t.fields.map(r => { const [rLabel, rHint] = (r?.name ?? '').split(':'); return `<div style="display:flex;align-items:baseline;gap:0.5rem;padding:0.15rem 0;">${pill}<span style="font-weight:700;color:#4f46e5;font-size:0.75rem;"${rHint?' title="'+rHint.trim()+'"':''} >${rLabel.trim()}</span><span style="color:#1f2937;font-family:monospace;letter-spacing:0.05em;font-size:0.75rem;">${r?.value ?? ''}</span></div>`; }).join('');
+                                            }).join('');
+                                        } else if (f.repObj?.displayVal) {
+                                            repHtml = f.repObj.displayVal;
+                                        }
+                                    } else if (f.repObj?.displayVal) {
+                                        // Other DEs: displayVal → rawData
+                                        repHtml = f.repObj.displayVal;
+                                    } else if (f.repData) {
+                                        repHtml = f.repData;
+                                    }
+                                } catch { /* keep repHtml as rawData */ }
+                                html += `<td style="padding:0.35rem 0.5rem;color:${bad?'#fca5a5':'#059669'};word-break:break-all;border-bottom:1px solid #f3f4f6;">${repHtml}</td></tr>`;
                             });
                             html += `</tbody></table>`;
                         } else if (!errors.length) {
@@ -275,9 +307,9 @@
                     }
 
                     body.querySelector('#iso-parse-btn').addEventListener('click', runParse);
-                    body.querySelector('#iso-clear-btn').addEventListener('click', () => { input.value = ''; result.innerHTML = ISO_HINT; bytecount.innerHTML = ''; });
+                    body.querySelector('#iso-clear-btn').addEventListener('click', () => { input.value = ''; result.innerHTML = ISO8583_HINT; bytecount.innerHTML = ''; });
                     radios.forEach(r => r.addEventListener('change', () => { updateProfileStyle(); if (input.value.trim()) runParse(); }));
-                    input.addEventListener('input', () => { updateByteCount(); if (input.value.trim()) runParse(); else result.innerHTML = ISO_HINT; });
+                    input.addEventListener('input', () => { updateByteCount(); if (input.value.trim()) runParse(); else result.innerHTML = ISO8583_HINT; });
                     input.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) runParse(); });
                     updateProfileStyle();
                     document.addEventListener('runISO8583Parser', runParse);
@@ -287,7 +319,7 @@
                 },
                 onClose(body) {
                     body.querySelector('#iso-input').value = '';
-                    body.querySelector('#iso-result').innerHTML = ISO_HINT;
+                    body.querySelector('#iso-result').innerHTML = ISO8583_HINT;
                     const radios = body.querySelectorAll('input[name="iso-profile"]');
                     const spans  = body.querySelectorAll('.iso-prof-opt');
                     radios.forEach((r, i) => {
@@ -298,7 +330,7 @@
                 }
             });
         }
-        _isoModal.open();
+        _iso8583Modal.open();
     }
 
     document.addEventListener('DOMContentLoaded', summonISO8583Parser);
