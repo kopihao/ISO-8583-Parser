@@ -17,6 +17,7 @@
         }
     </style>
     <script src="./version.js"></script> 
+    <script src="./emv_tags.js" onerror="window._modLoadFailed_emv=true"></script>
     <script src="./iso8583_fields.js" onerror="window._modLoadFailed_iso8583=true"></script>
     <script src="./iso8583_fields_custom.js" onerror="window._modLoadFailed_iso8583_custom=true"></script>
 </head>
@@ -270,13 +271,14 @@
                                 html += `<td style="padding:0.35rem 0.5rem;color:${bad?'#ef4444':'#1f2937'};word-break:break-all;border-bottom:1px solid #f3f4f6;">${f.rawData}</td>`;
                                 let repHtml = f.error ? '' : f.rawData;
                                 try {
-                                    if (f.de === 56 || f.de === 59) {
-                                        // DE56/DE59: structVal → displayVal → rawData
+                                    if (f.de === 55 || f.de === 56 || f.de === 59) {
+                                        // DE55/DE56/DE59: structVal → displayVal → rawData
                                         if (f.repObj?.structVal?.length) {
                                             const tables = f.repObj.structVal;
                                             repHtml = tables.map(t => {
-                                                const tooltip = t?.label ?? 'Unknown';
-                                                const pill = `<span title="${tooltip}" style="font-weight:700;color:#4f46e5;font-size:0.75rem;cursor:default;flex-shrink:0;">[${t?.tableId ?? '??'}]</span>`;
+                                                const tooltip = t?.label || '';
+                                                const hasPill = t?.tableId;
+                                                const pill = hasPill ? `<span title="${tooltip}" style="font-weight:700;color:#4f46e5;font-size:0.75rem;cursor:default;flex-shrink:0;">[${t.tableId}]</span>` : '';
                                                 if (!Array.isArray(t?.fields) || !t.fields.length) return `<div style="display:flex;align-items:baseline;gap:0.4rem;padding:0.15rem 0;">${pill}<span style="color:#1f2937;font-family:monospace;letter-spacing:0.05em;font-size:0.75rem;">${t?.data ?? ''}</span></div>`;
                                                 return t.fields.map(r => { const [rLabel, rHint] = (r?.name ?? '').split(':'); return `<div style="display:flex;align-items:baseline;gap:0.5rem;padding:0.15rem 0;">${pill}<span style="font-weight:700;color:#4f46e5;font-size:0.75rem;"${rHint?' title="'+rHint.trim()+'"':''} >${rLabel.trim()}</span><span style="color:#1f2937;font-family:monospace;letter-spacing:0.05em;font-size:0.75rem;">${r?.value ?? ''}</span></div>`; }).join('');
                                             }).join('');

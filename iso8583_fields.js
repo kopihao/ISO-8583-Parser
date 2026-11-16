@@ -545,6 +545,53 @@ function decodeDE34(hexVal, fmt, attr, pciDss, mti, profileKey) { return JSON.st
 function decodeDE35(hexVal, fmt, attr, pciDss, mti, profileKey) { return JSON.stringify({ displayVal: maskTrack2(hexVal, pciDss) }); }
 function decodeDE45(hexVal, fmt, attr, pciDss, mti, profileKey) { return JSON.stringify({ displayVal: maskTrack1(hexVal, pciDss) }); }
 function decodeDE52(hexVal, fmt, attr, pciDss, mti, profileKey) { return JSON.stringify({ displayVal: pciDss ? 'X'.repeat(hexVal.length) : hexVal }); }
+function decodeDE55(hexVal, fmt, attr, pciDss, mti, profileKey) {
+    const fallback = { displayVal: hexVal, structVal: [] };
+    if (!hexVal || typeof hexVal !== 'string') return JSON.stringify(fallback);
+    try {
+        const EMV_TAGS = window.EMV_TAGS || {};
+        const fields = [];
+        let i = 0;
+        while (i < hexVal.length) {
+            if (i + 2 > hexVal.length) break;
+            let tag = hexVal.slice(i, i + 2);
+            i += 2;
+            const b1 = parseInt(tag, 16);
+            if (isNaN(b1)) break;
+            if ((b1 & 0x1F) === 0x1F) {
+                if (i + 2 > hexVal.length) break;
+                tag += hexVal.slice(i, i + 2);
+                i += 2;
+            }
+            if (i + 2 > hexVal.length) break;
+            let len = parseInt(hexVal.slice(i, i + 2), 16);
+            i += 2;
+            if (isNaN(len)) break;
+            if (len === 0x81) {
+                if (i + 2 > hexVal.length) break;
+                len = parseInt(hexVal.slice(i, i + 2), 16);
+                i += 2;
+            } else if (len === 0x82) {
+                if (i + 4 > hexVal.length) break;
+                len = parseInt(hexVal.slice(i, i + 4), 16);
+                i += 4;
+            } else if (len > 0x82) {
+                break;
+            }
+            if (isNaN(len) || len < 0 || i + len * 2 > hexVal.length) break;
+            const data = hexVal.slice(i, i + len * 2);
+            i += len * 2;
+            const tagUpper = tag.toUpperCase();
+            const entry = EMV_TAGS[tagUpper];
+            const name = entry?.name ? `TAG_${tagUpper}:${entry.name}` : `TAG_${tagUpper}`;
+            fields.push({ name, value: data });
+        }
+        fields.sort((a, b) => a.name.localeCompare(b.name));
+        return JSON.stringify({ displayVal: hexVal, structVal: [{ tableId: '', label: '', data: hexVal, fields }] });
+    } catch {
+        return JSON.stringify(fallback);
+    }
+}
 function decodeDE56(hexVal, fmt, attr, pciDss, mti, profileKey) {
     const fallback = JSON.stringify({ displayVal: hexVal, structVal: [] });
     if (profileKey === 'STD') return fallback;
@@ -599,7 +646,7 @@ function decodeField(de, fmt, attr, hexVal, pciDss = true, mti = '', profileKey 
     const amtExp = amountMap.get(de);
     if (amtExp !== undefined) return formatAmount(hexVal, attr, amtExp);
 
-    const decoder = new Map([[2,decodeDE2],[3,decodeDE3],[34,decodeDE34],[35,decodeDE35],[45,decodeDE45],[52,decodeDE52],[56,decodeDE56],[59,decodeDE59]]).get(de);
+    const decoder = new Map([[2,decodeDE2],[3,decodeDE3],[34,decodeDE34],[35,decodeDE35],[45,decodeDE45],[52,decodeDE52],[55,decodeDE55],[56,decodeDE56],[59,decodeDE59]]).get(de);
     if (decoder) return decoder(hexVal, fmt, attr, pciDss, mti, profileKey);
     return decodeAscii(hexVal, attr);
 }

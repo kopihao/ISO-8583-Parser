@@ -3,7 +3,7 @@
 // format: b=binary, n=numeric, an=alphanumeric, ans=alphanumeric+special, cn=compressed numeric, constructed=nested TLV
 // minLen/maxLen: in bytes. null = unbounded (constructed tags)
 
-export const EMV_TAGS = {
+const EMV_TAGS = {
   // =========================================================================
   // 1. TEMPLATES & CONSTRUCTED TAGS (BER-TLV Containers)
   // =========================================================================
